@@ -49,6 +49,37 @@ paste or sync to the rest: they convert with that frame's measurement, preset, p
 lab scans a roll. A copy states the whole conversion: copied from a photo that isn't a negative, it
 switches the conversion off; copied without picks, it clears the photo's own.
 
+### A film roll
+
+A folder of scans can be a **film roll**: the **Film Roll** panel (its icon is in the tool strip, under
+Red Eye) shows Convert Negative and the roll's notes, a shooting log: an
+[NFR](https://github.com/MatthiasToberer/nfr-format) file (`.nfr`, the open Negative Film Roll format 1.x,
+or its `roll.json` alone) or an older `.negativicer` roll file (a ZIP with `roll.json`, format
+`negativicer-roll`, and a phone photo per frame). **Import…** keeps the
+notes with the active scan's folder and pairs the folder's scans with the frames:
+
+- **Automatic** (the default) pairs by the number a file name ends in (`roll2_00003.ARW` is frame 3)
+  when one of them is a frame's number, else by file-name order when there are as many scans as
+  frames (a camera's counter, `_A7_2294.ARW`, is no frame number).
+- **File Number** pairs by that number only; **Order** pairs the scans in file-name order from the
+  **First frame** on. **Scanned from the roll's end** pairs from the last scan back.
+- **This scan is frame** (in Frame) pairs one scan by hand, or with no frame; that wins over the mode.
+
+Each paired scan takes its frame's camera, lens, aperture, shutter, ISO, exposure compensation and
+position in place of the scanning camera's, the frame's capture time (its UTC time in this computer's
+time zone), and the film's name and the roll's keywords as keywords. What the notes set is remembered
+per scan: pairing again or importing the notes again changes only those values, a value typed after
+the import stays, and **Remove Notes** gives the scans their own values back. Importing turns Convert
+Negative on with the film's preset (black-and-white film converts as Monochrome; a colour film named
+like a preset takes it), every scan without a measurement converting with one measurement of the
+first. **Develop Roll Like This Frame** gives every scan of the folder the active scan's conversion;
+a frame that needs other values is then changed on its own. Each of these is one undo step.
+
+**Roll** shows the camera, lens, film and development; **Frame** shows the active scan's exposure, time,
+position and the phone photo with its spot readings and their zones (none when the roll file has
+moved). The filmstrip marks each paired scan with its frame number, and the film icon when there is a
+phone photo.
+
 ### Sliders
 
 | Control | Range | Default | Panel |
@@ -92,6 +123,12 @@ are their makers' trademarks and only say which stock a recipe takes after.
 | `develop.negative` | Switches the conversion on or off and sets its choices; see the parameters below. Returns the conversion, with `presetName`, `balance` and, when it measured, the `border` used (%). |
 | `develop.negativePick` | `{x, y, target?}`: the film base (`target: "base"`, the default) or the gray point (`"gray"`) from the scan at a normalized point (outside 0 … 1: the nearest edge). Switches the conversion on and to Advanced, and measures it first if it has no measurement. |
 | `develop.set` | The sliders above, by id. |
+| `roll.import` | `{path, folder?, mode?, firstFrame?, reversed?, measuredShutter?, convert?}`: keeps a roll's notes with the folder (default: the active scan's) and pairs its scans; `convert: false` leaves Convert Negative alone. Returns the roll as `roll.get` does. |
+| `roll.get` | `{folder? \| id?}`: the roll kept with the folder, its pairing and frames (`{roll: null}` when none). |
+| `roll.pair` | `{folder?, mode?: automatic\|fileNumber\|order, firstFrame?, reversed?, measuredShutter?}`: pairs the scans again. |
+| `roll.assign` | `{id?, frame}`: pairs one scan with a frame (`null`: none), whatever the mode says. |
+| `roll.remove` | `{folder?}`: forgets the roll and takes its values off the scans. |
+| `roll.develop` | `{folder?, from?}`: every scan of the folder converts as `from` (default: the active scan). |
 
 `develop.negative` parameters (each optional; an unknown name or a wrong type is an error, and then
 nothing changes):

@@ -72,17 +72,20 @@ pub struct FolderNode {
 
 /// What the library keeps about one of its folders beyond the photos in it. A record with
 /// nothing in it is not kept.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct FolderRecord {
     /// A colour label, as a photo has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<ColorLabel>,
+    /// The roll of film the folder's photos are scans of (format version 19).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roll: Option<Box<crate::film_roll::FilmRoll>>,
 }
 
 impl FolderRecord {
     /// Whether the record says nothing (and so is not kept).
     pub fn is_empty(&self) -> bool {
-        self.label.is_none()
+        self.label.is_none() && self.roll.is_none()
     }
 }
 
@@ -198,6 +201,19 @@ impl Catalog {
     pub fn folder_label_op(&self, path: &str, label: Option<ColorLabel>) -> Op {
         let mut record = self.folder_record(path).cloned().unwrap_or_default();
         record.label = label;
+        Op::SetFolderRecord { folder: path.to_string(), record: Some(record) }
+    }
+
+    /// The roll of film kept with folder `path`.
+    pub fn folder_roll(&self, path: &str) -> Option<&crate::film_roll::FilmRoll> {
+        self.folder_record(path).and_then(|r| r.roll.as_deref())
+    }
+
+    /// The op that keeps `roll` with folder `path` (`None`: forgets it), keeping the rest of
+    /// its record.
+    pub fn folder_roll_op(&self, path: &str, roll: Option<crate::film_roll::FilmRoll>) -> Op {
+        let mut record = self.folder_record(path).cloned().unwrap_or_default();
+        record.roll = roll.map(Box::new);
         Op::SetFolderRecord { folder: path.to_string(), record: Some(record) }
     }
 

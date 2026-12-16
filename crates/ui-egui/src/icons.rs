@@ -16,6 +16,8 @@ pub enum Icon {
     Cloud,
     Sliders,
     Crop,
+    /// A film canister with its leader out (the Film Roll panel).
+    FilmRoll,
     Eraser,
     Mask,
     Eye,
@@ -280,6 +282,16 @@ fn paint_with(p: &Painter, rect: Rect, icon: Icon, color: Color32, turn: Option<
             pen.line(&[(6.0, 2.5), (6.0, 14.0), (17.5, 14.0)]);
             pen.line(&[(2.5, 6.0), (14.0, 6.0), (14.0, 17.5)]);
             pen.line(&[(15.5, 2.0), (17.5, 4.0), (15.5, 6.0)]);
+        }
+        FilmRoll => {
+            // the canister: a body with a spool knob on top, and the leader coming out of its lip
+            pen.closed(&[(3.0, 5.0), (10.0, 5.0), (10.0, 17.0), (3.0, 17.0)]);
+            pen.line(&[(5.0, 5.0), (5.0, 3.0), (8.0, 3.0), (8.0, 5.0)]);
+            pen.closed(&[(10.0, 8.0), (17.5, 8.0), (17.5, 15.0), (10.0, 15.0)]);
+            pen.line(&[(12.5, 8.0), (12.5, 9.5)]);
+            pen.line(&[(15.0, 8.0), (15.0, 9.5)]);
+            pen.line(&[(12.5, 13.5), (12.5, 15.0)]);
+            pen.line(&[(15.0, 13.5), (15.0, 15.0)]);
         }
         Eraser => {
             pen.closed(&[(3.0, 12.0), (10.0, 5.0), (16.0, 11.0), (11.0, 16.0), (7.0, 16.0)]);

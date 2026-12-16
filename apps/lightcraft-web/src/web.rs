@@ -322,6 +322,7 @@ fn services(
         // Preset files: browser pickers are asynchronous; not wired on the web yet.
         pick_preset_files: None,
         pick_tracklog: None,
+        pick_roll_data: None,
         pick_lightroom_catalog: None,
         // Face models need a folder to live in; the web has none.
         pick_model_file: None,

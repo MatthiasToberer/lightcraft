@@ -1433,6 +1433,7 @@ fn ui_commands_7(app: &mut LightcraftApp, ctx: &egui::Context, id: &str, p: &Val
         "panel.masking" => panel(app, ctx, RightPanel::Masking, "Masking"),
         "panel.redeye" => panel(app, ctx, RightPanel::RedEye, "Red Eye"),
         "panel.negative" => panel(app, ctx, RightPanel::Negative, "Convert Negative"),
+        "panel.filmRoll" => panel(app, ctx, RightPanel::FilmRoll, "Film Roll"),
         "photo.convertNegative" => {
             let Some(id) = app.session.active() else { return Some(Err("no photo selected".into())) };
             // (a targeted-adjustment drag in progress is finished first: its release would never be
@@ -2084,6 +2085,7 @@ fn ui_commands_11(app: &mut LightcraftApp, ctx: &egui::Context, id: &str, p: &Va
         }
         "file.findMissing" => file_find_missing_command(app, id, p),
         "photo.tagFromTracklog" => photo_tag_from_tracklog_command(app, ctx, id, p),
+        "roll.importNotes" => roll_import_notes_command(app, id, p),
         "photo.locate" => photo_locate_command(app, p),
         "file.addFromDevice" => {
             // a camera / card: review its DCIM folder, copying into the library by default
@@ -2645,6 +2647,36 @@ fn file_find_missing_command(app: &mut LightcraftApp, id: &str, p: &Value) -> Re
         return Err("Find Missing Photos: search timed out (search continues in the background)".into());
     }
     app.ui.last_find_missing_result.take().unwrap_or_else(|| Err("Find Missing Photos: worker terminated unexpectedly".into()))
+}
+
+/// The `roll.importNotes` command: a film roll's notes (`.negativicer`) kept with the active
+/// scan's folder and put on its scans; the Film Roll panel opens to show the pairing.
+fn roll_import_notes_command(app: &mut LightcraftApp, id: &str, p: &Value) -> Result<Value, String> {
+    let path = match p.get("path").and_then(Value::as_str) {
+        Some(x) => Some(x.to_string()),
+        None => {
+            let req =
+                PickRequest::file(crate::i18n::tr("Import Film Roll Notes"), crate::i18n::tr("Film Roll Notes"), &["nfr", "negativicer", "json"]);
+            match crate::pick::ask(app, id, p, "path", req, |s| s.pick_roll_data.as_mut().map(|f| f())) {
+                Picked::Now(v) => v.into_iter().next(),
+                Picked::Failed(e) => return Err(format!("the file dialog couldn't open: {e}")),
+                Picked::Unavailable => return Err(NO_FILE_DIALOG.into()),
+                Picked::Later => None,
+            }
+        }
+    };
+    let Some(path) = path else { return Ok(Value::Null) };
+    let mut params = p.as_object().cloned().unwrap_or_default();
+    params.insert("path".into(), json!(path));
+    let r = app.run("roll.import", Value::Object(params));
+    if let Ok(v) = &r {
+        let (paired, scans) = (v["paired"].as_u64().unwrap_or(0), v["scans"].as_u64().unwrap_or(0));
+        let msg = crate::i18n::tr_format!("Film roll notes on {paired} of {scans} scans", paired = paired, scans = scans);
+        let ctx = app.tasks.repaint.clone().unwrap_or_default();
+        app.toast(&ctx, msg);
+        app.ui.right = RightPanel::FilmRoll;
+    }
+    r
 }
 
 /// The `photo.tagFromTracklog` command.

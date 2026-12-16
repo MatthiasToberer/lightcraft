@@ -18,6 +18,7 @@ pub mod dates;
 #[cfg(not(target_arch = "wasm32"))]
 #[doc(hidden)]
 pub mod fault;
+pub mod film_roll;
 pub mod folders;
 mod index;
 pub mod journal;

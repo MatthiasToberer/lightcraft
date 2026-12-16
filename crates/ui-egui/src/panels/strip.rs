@@ -140,8 +140,8 @@ fn reveal_focused_button(ui: &mut egui::Ui) {
     ctx.request_discard("the keyboard focus moved to a tool-strip button out of view");
 }
 
-/// Height of the top group (Presets to More): nine buttons, two separators and the gaps between those eleven.
-const TOP_H: f32 = 9.0 * BUTTON_H + 2.0 * SEPARATOR_H + 10.0 * GAP;
+/// Height of the top group (Presets to More): ten buttons, two separators and the gaps between those twelve.
+const TOP_H: f32 = 10.0 * BUTTON_H + 2.0 * SEPARATOR_H + 11.0 * GAP;
 /// Height of a separator line.
 const SEPARATOR_H: f32 = 1.0;
 
@@ -164,6 +164,7 @@ fn top_group(app: &mut LightcraftApp, ui: &mut egui::Ui, t: &Tokens, has_photo: 
             ("remove", Icon::Eraser, RightPanel::Remove, "Remove (H)"),
             ("masking", Icon::Mask, RightPanel::Masking, "Masking (M)"),
             ("redeye", Icon::Eye, RightPanel::RedEye, "Red Eye"),
+            ("filmRoll", Icon::FilmRoll, RightPanel::FilmRoll, "Film Roll"),
         ] {
             let on = app.ui.right == panel || (panel == RightPanel::Edit && app.ui.right == RightPanel::Profiles);
             let response = icon_button(ui, id, icon, sz, on, has_photo || on, tip);
@@ -293,13 +294,14 @@ mod tests {
         assert_eq!(info.top() - keywords.bottom(), GAP, "the bottom buttons are spaced like the top ones");
     }
 
-    const BUTTONS: [&str; 11] = [
+    const BUTTONS: [&str; 12] = [
         "icon:presets",
         "icon:edit",
         "icon:crop",
         "icon:remove",
         "icon:masking",
         "icon:redeye",
+        "icon:filmRoll",
         "icon:versions",
         "icon:activity",
         "icon:more",
@@ -410,7 +412,7 @@ mod tests {
             }
             let before = buttons(&h);
             assert!(before[0].2, "{case}: Presets shows");
-            let (presets, more) = (before[0].1, before[8].1);
+            let (presets, more) = (before[0].1, before[9].1);
             assert!((more.bottom() - presets.top() - TOP_H).abs() < 0.5, "{case}: Presets to More is {TOP_H} high");
             wheel(&mut h, -2000.0);
             let after = buttons(&h);
@@ -423,7 +425,7 @@ mod tests {
                 assert!(before.iter().all(|b| b.2), "{case}: every button shows");
                 assert_eq!(before.iter().map(|b| b.1).collect::<Vec<_>>(), after.iter().map(|b| b.1).collect::<Vec<_>>(), "{case}: nothing scrolls");
                 let strip = h.view.ctx.content_rect(); // (the strip runs from under the top bar to the window's bottom)
-                let (top, bottom) = (presets.top() - Tokens::get(&h.view.ctx).top_bar_h, strip.bottom() - before[10].1.bottom());
+                let (top, bottom) = (presets.top() - Tokens::get(&h.view.ctx).top_bar_h, strip.bottom() - before[11].1.bottom());
                 assert!((top - bottom).abs() < 0.5, "{case}: Presets starts {top} below the strip's top, Info ends {bottom} above its bottom");
             }
         }
@@ -482,11 +484,11 @@ mod tests {
         app.ui.settings.gpu = false;
         let mut h = crate::headless::Headless::new(app, [900.0, 560.0], 1.0);
         settle(&mut h);
-        assert!(!buttons(&h)[10].2, "Info starts out of view");
+        assert!(!buttons(&h)[11].2, "Info starts out of view");
         walk(&mut h, false, Some("icon:info"), "Tab down the strip");
         walk(&mut h, false, None, "Tab out of the strip");
         wheel(&mut h, 2000.0);
-        assert!(!buttons(&h)[10].2, "Info is out of view again");
+        assert!(!buttons(&h)[11].2, "Info is out of view again");
         walk(&mut h, true, Some("icon:info"), "Shift+Tab into Info from after the strip");
         walk(&mut h, true, None, "Shift+Tab up and out of the strip");
         wheel(&mut h, -2000.0);

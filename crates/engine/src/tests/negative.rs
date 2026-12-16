@@ -525,7 +525,7 @@ mod auto_wb_follows {
             400,
             "2026-01-01T00:00:00",
         );
-        s.catalog.apply(Op::AddPhoto { photo: Box::new(p) }).unwrap();
+        s.catalog.apply(lightcraft_catalog::Op::AddPhoto { photo: Box::new(p) }).unwrap();
         let mut d = (*s.develop_of(id).unwrap()).clone();
         d.wb.mode = lightcraft_develop::WbMode::Auto;
         d.wb.temp = 5500.0;
@@ -1562,4 +1562,74 @@ fn a_merge_measures_the_crop_it_stores() {
         .execute("develop.merge", &settings(json!({"measure_neutral": false, "measured": m}), json!({"scale": 50, "constrain_crop": true})))
         .unwrap();
     assert_eq!(measured(&given), m);
+}
+
+/// A film roll's notes on its scans: kept with their folder, each scan paired with its frame by
+/// file number, the scanner's values replaced and the film converting as its preset; pairing by
+/// hand moves the values, taking the notes off gives the scans their own back, and each is one
+/// undo step.
+#[test]
+fn a_film_rolls_notes_go_on_its_scans_and_come_off_again() {
+    let mut s = Session::new();
+    let dir = "/films/rolle-2";
+    let mut scans = Vec::new();
+    for n in ["roll_002.ARW", "roll_001.ARW", "notes.txt.jpg"] {
+        let id = s.catalog.alloc_photo_id();
+        let mut p = lightcraft_catalog::Photo::new(
+            id,
+            lightcraft_catalog::Source::File { path: format!("{dir}/{n}") },
+            n,
+            "ARW",
+            60,
+            40,
+            "2026-12-01T10:00:00",
+        );
+        p.meta.make = "Sony".into();
+        p.meta.camera = "ILCE-7M3".into();
+        s.catalog.apply(lightcraft_catalog::Op::AddPhoto { photo: Box::new(p) }).unwrap();
+        scans.push(id);
+    }
+    s.execute("library.select", &json!({"ids": [scans[0].0], "active": scans[0].0})).unwrap();
+    let frame = |n: u32, t: &str, ap: &str| json!({"frameNumber": n, "timestamp": t, "apertureLabel": ap, "shutterSeconds": 0.004, "iso": 400, "gpsLatitude": 48.39, "gpsLongitude": 9.98});
+    let roll = json!({"format": "negativicer-roll", "version": 2, "camera": {"name": "Yashica FX-3"}, "roll": {"rollNumber": 2, "keywords": "Ulm",
+        "exposures": [frame(2, "2026-11-15T12:54:00Z", "8"), frame(1, "2026-11-15T12:49:32Z", "16"), frame(3, "2026-11-15T13:00:00Z", "4")]},
+        "film": {"brand": "AgfaPhoto", "name": "APX400", "stockType": "bw"}});
+    let path = std::env::temp_dir().join(format!("lc-film-roll-{}.json", std::process::id()));
+    std::fs::write(&path, roll.to_string()).unwrap();
+    let before: Vec<_> = scans.iter().map(|id| s.catalog.photo(*id).unwrap().clone()).collect();
+    let meta = |s: &Session, i: usize| s.catalog.photo(scans[i]).unwrap().clone();
+
+    let r = s.execute("roll.import", &json!({"path": path})).unwrap();
+    assert_eq!((r["paired"].as_u64(), r["scans"].as_u64(), r["film"]["preset"].as_str()), (Some(2), Some(3), Some("Monochrome")), "{r}");
+    assert!(s.catalog.folder_roll(dir).is_some(), "the roll is kept with its folder");
+    let (a, b) = (meta(&s, 1), meta(&s, 0));
+    assert_eq!(
+        (a.meta.make.as_str(), a.meta.camera.as_str(), a.meta.aperture, b.meta.aperture),
+        ("Yashica", "FX-3", Some(16.0), Some(8.0)),
+        "frame 1 on roll_001"
+    );
+    assert!(a.meta.gps.is_some() && a.meta.keywords.iter().any(|k| k == "AgfaPhoto APX400") && a.captured < b.captured);
+    assert!(a.develop.negative.enabled && a.develop.negative.preset == "Monochrome");
+    assert_eq!(meta(&s, 2).meta, before[2].meta, "a scan with no frame keeps its own");
+
+    // by hand: roll_002 is frame 3
+    s.execute("roll.assign", &json!({"id": scans[0].0, "frame": 3})).unwrap();
+    assert_eq!(meta(&s, 0).meta.aperture, Some(4.0));
+    s.execute("edit.undo", &json!({})).unwrap();
+    assert_eq!(meta(&s, 0).meta.aperture, Some(8.0), "one undo step");
+
+    // a value typed after the import stays when the notes come off
+    let mut typed = meta(&s, 1).meta.clone();
+    typed.camera = "FX-3 Super 2000".into();
+    s.commit("type", lightcraft_catalog::Op::SetMeta { id: scans[1], meta: Box::new(typed) }).unwrap();
+    s.execute("roll.remove", &json!({})).unwrap();
+    let (a, b) = (meta(&s, 1), meta(&s, 0));
+    assert_eq!((a.meta.make.as_str(), a.meta.camera.as_str()), ("Sony", "FX-3 Super 2000"));
+    assert!(b.meta == before[0].meta && b.captured == before[0].captured, "the scan's own values back");
+    assert!(s.catalog.folder_roll(dir).is_none());
+
+    for bad in [json!({"path": "/nowhere.negativicer"}), json!({}), json!({"path": path, "mode": "sideways"})] {
+        assert!(s.execute("roll.import", &bad).is_err(), "{bad}");
+    }
+    let _ = std::fs::remove_file(&path);
 }

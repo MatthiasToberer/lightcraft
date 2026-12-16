@@ -56,6 +56,13 @@ pub(super) fn film_label(name: &str) -> String {
 /// photo and scrolling sideways with the wheel. Clicks select: Command toggles and Shift extends
 /// the range; in Compare they adjust the pair's selection, and a plain click replaces the active
 /// side.
+/// The frame of a film roll `photo` is a scan of, and whether the roll has the frame's phone photo.
+fn roll_frame(app: &LightcraftApp, photo: &lightcraft_catalog::Photo) -> Option<(i64, bool)> {
+    let roll = app.session.catalog.folder_roll(&lightcraft_catalog::folder_of(photo)?)?;
+    let frame = roll.frame_of(photo.id)?;
+    Some((frame, roll.frame(frame).is_some_and(|f| !f.image.is_empty())))
+}
+
 pub(crate) fn filmstrip(app: &mut LightcraftApp, ui: &mut egui::Ui, r: Rect) {
     let t = Tokens::get(ui.ctx());
     ui.painter().rect_filled(r, 0.0, t.canvas);
@@ -172,6 +179,26 @@ pub(crate) fn filmstrip(app: &mut LightcraftApp, ui: &mut egui::Ui, r: Rect) {
                         surround: true,
                     };
                     badge = crate::thumb::overlay(app, ui, &overlay);
+                    // a scan of a film roll: its frame number, with the film icon when the roll has the
+                    // frame's phone photo
+                    if let Some((frame, photo_too)) = roll_frame(app, &photo) {
+                        let p = ui.painter();
+                        let text = frame.to_string();
+                        let w = 14.0 + 6.5 * text.len() as f32 + if photo_too { 14.0 } else { 0.0 };
+                        let br = Rect::from_min_size(pos2(photo_rect.left() + 4.0, photo_rect.bottom() - 20.0), vec2(w, 16.0));
+                        p.rect_filled(br, 4.0, t.canvas.gamma_multiply(0.85));
+                        let mut x = br.left() + 4.0;
+                        if photo_too {
+                            crate::icons::paint(
+                                p,
+                                Rect::from_min_size(pos2(x, br.top() + 1.5), vec2(13.0, 13.0)),
+                                crate::icons::Icon::FilmRoll,
+                                t.text,
+                            );
+                            x += 14.0;
+                        }
+                        p.text(pos2(x + 1.0, br.center().y), Align2::LEFT_CENTER, text, t.semibold(10.0), t.text);
+                    }
                 }
                 if resp.clicked() {
                     let m = ui.input(|i| i.modifiers);

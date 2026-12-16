@@ -11,7 +11,7 @@ use crate::{Result, Session, media::SourceLevel};
 
 /// Fraction of each edge the measurement leaves out by default (film holder, sprocket holes,
 /// the border itself).
-const DEFAULT_BORDER: f64 = 0.08;
+pub(crate) const DEFAULT_BORDER: f64 = 0.08;
 
 /// The photo's conversion as the panel and the control channel see it.
 fn state(n: &Negative, c: &str) -> Result<Value> {
@@ -59,7 +59,7 @@ const SCAN: SourceLevel = SourceLevel::Preview;
 
 /// Measures photo `id` inside its crop, straightened as the render shows it, `border` in from each
 /// edge. `neutral` is the stored choice of how the measurement balances colour.
-fn measure(s: &mut Session, id: crate::PhotoId, border: f64, neutral: bool, c: &str) -> Result<lightcraft_develop::NegativeMeasurement> {
+pub(crate) fn measure(s: &mut Session, id: crate::PhotoId, border: f64, neutral: bool, c: &str) -> Result<lightcraft_develop::NegativeMeasurement> {
     let src = s.source_now(id, SCAN).map_err(|e| bad(c, e))?;
     let d = s.develop_of(id).unwrap_or_default();
     measure_scan(&src, &d, border, neutral, c)

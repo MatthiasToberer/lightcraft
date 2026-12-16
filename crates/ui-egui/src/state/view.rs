@@ -41,6 +41,8 @@ pub enum RightPanel {
     Bursts,
     /// Convert Negative (Photo ▸ Convert Negative).
     Negative,
+    /// A film roll: its notes, how its scans pair with its frames, and Convert Negative.
+    FilmRoll,
 }
 
 impl RightPanel {
@@ -60,6 +62,7 @@ impl RightPanel {
                 | RightPanel::Masking
                 | RightPanel::RedEye
                 | RightPanel::Negative
+                | RightPanel::FilmRoll
         )
     }
 }

@@ -192,6 +192,7 @@ pub const UI_COMMANDS: &[UiCommand] = &[
     ("panel.masking", "Masking", Some("M"), "Window"),
     ("panel.redeye", "Red Eye", None, "Window"),
     ("panel.negative", "Convert Negative", None, ""),
+    ("panel.filmRoll", "Film Roll", None, ""),
     ("panel.presets", "Presets", Some("Shift+P"), "Window"),
     ("panel.info", "Info", Some("I"), "Window"),
     ("panel.keywords", "Keywords", Some("K"), "Window"),
@@ -337,6 +338,8 @@ pub const UI_COMMANDS: &[UiCommand] = &[
     ("dialog.labelNames", "Edit Color Label Names…", None, ""),
     ("dialog.captureTime", "Edit Capture Time…", None, "Photo>Metadata"),
     ("photo.tagFromTracklog", "Auto-Tag from Tracklog…", None, "Photo>Metadata"),
+    // a roll's exposure log (.nfr or .negativicer) on its scans: camera data, capture times, Convert Negative
+    ("roll.importNotes", "Import Film Roll Notes…", None, "Photo>Metadata"),
     // the active photo is a film negative: switch the conversion on and open its panel
     ("photo.convertNegative", "Convert Negative", None, "Photo"),
     ("app.exportPrevious", "Export with Previous", Some("Cmd+Alt+Shift+E"), "File"),
