@@ -162,6 +162,11 @@ pub const UI_COMMANDS: &[UiCommand] = &[
     // Overlay and the Remove panel list the modes.
     ("view.toolOverlay", "Cycle Tool Overlay", Some("Shift+H"), ""),
     ("view.visualizeSpots", "Visualize Spots", Some("A"), "View"),
+    // Film Roll: {on?} toggles without; the panel's checkboxes run them
+    ("view.zoneMap", "Zone Map", None, ""),
+    ("view.rollReadings", "Spot Readings on the Scan", None, ""),
+    // {on?, width?}: the phone photo over the scan's corner, and its width in points
+    ("view.rollPhoto", "Phone Photo over the Scan", None, ""),
     // A while the Crop panel is open: the aspect lock as a first-class row. Visualize Spots keeps
     // the key outside the panel; the two are a contextual pair in shortcuts::handle
     ("crop.lockAspect", "Lock Aspect Ratio", Some("A"), ""),

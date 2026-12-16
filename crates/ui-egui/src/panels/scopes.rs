@@ -110,6 +110,18 @@ pub(crate) fn request_frame(app: &mut LightcraftApp, ui: &egui::Ui, id: PhotoId)
     }
 }
 
+/// Ask for the scopes' frame of `id` for another reader of it (the Film Roll's zones).
+pub(crate) fn request_frame_for(app: &mut LightcraftApp, ui: &egui::Ui, id: PhotoId) {
+    if crate::panels::detail::host::live(ui) {
+        request(app, id);
+    }
+}
+
+/// The scopes' frame of `id` (its job key and picture) and how a pixel of it reads as sRGB.
+pub(crate) fn frame_srgb(app: &LightcraftApp, id: PhotoId) -> Option<(u64, std::sync::Arc<lightcraft_raster::Rgba8>, lightcraft_raster::scope::ScopeSpace)> {
+    frame(app, id).map(|f| (f.key, f.image.clone(), f.space.scope_space()))
+}
+
 /// Draw the scopes for photo `id`: nothing when none is on, the plot of the one that is on, and with several a strip
 /// of tabs (in the order they were turned on) over the plot of the one in front. A polite live region says which one
 /// is in front.

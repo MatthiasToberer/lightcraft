@@ -1190,6 +1190,23 @@ fn ui_commands_5(app: &mut LightcraftApp, ctx: &egui::Context, id: &str, p: &Val
             app.ui.show_clipping = !app.ui.show_clipping;
             Ok(Value::Null)
         }
+        "view.zoneMap" => {
+            app.ui.show_zones = p.get("on").and_then(Value::as_bool).unwrap_or(!app.ui.show_zones);
+            Ok(json!({"on": app.ui.show_zones}))
+        }
+        "view.rollReadings" => {
+            app.ui.roll_readings = p.get("on").and_then(Value::as_bool).unwrap_or(!app.ui.roll_readings);
+            Ok(json!({"on": app.ui.roll_readings}))
+        }
+        "view.rollPhoto" => {
+            let width = p.get("width").and_then(Value::as_f64);
+            match width {
+                Some(w) if w.is_finite() => app.ui.roll_photo_width = (w as f32).clamp(crate::state::ROLL_PHOTO_MIN, crate::state::ROLL_PHOTO_MAX),
+                Some(_) => return Some(Err("view.rollPhoto: width must be a number".into())),
+                None => app.ui.roll_photo = p.get("on").and_then(Value::as_bool).unwrap_or(!app.ui.roll_photo),
+            }
+            Ok(json!({"on": app.ui.roll_photo, "width": app.ui.roll_photo_width}))
+        }
         "view.visualizeHdr" => {
             // {on?}; no params toggles. Shown on photos edited in HDR (see `develop.hdr`).
             app.ui.hdr_visualize = p.get("on").and_then(Value::as_bool).unwrap_or(!app.ui.hdr_visualize);

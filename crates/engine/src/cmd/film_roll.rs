@@ -15,6 +15,8 @@ use lightcraft_catalog::{Meta, Op, PhotoId};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+pub mod zones;
+
 use super::{CommandSpec, always, bad, bool_or, cmd, has_active, str_param};
 use crate::{Result, Session};
 
@@ -225,6 +227,7 @@ struct NfrDevelopment {
     developer: String,
     dilution: String,
     push_pull_stops: Option<f64>,
+    zone_development: Option<f64>,
     time_minutes: Option<f64>,
     temperature_c: Option<f32>,
 }
@@ -244,6 +247,16 @@ struct NfrFrame {
     metering: Option<NfrMetering>,
     location: Option<NfrLocation>,
     image: String,
+    image_frame: Option<NfrImageFrame>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct NfrImageFrame {
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
 }
 
 #[derive(Deserialize, Default)]
@@ -375,6 +388,10 @@ fn nfr_roll_from(json: &[u8], folder: &str, path: &str) -> std::result::Result<F
                     p if folder.is_empty() => p.to_string(),
                     p => format!("{folder}/{p}"),
                 },
+                image_frame: f
+                    .image_frame
+                    .map(|r| [r.x, r.y, r.width, r.height])
+                    .filter(|r| r.iter().all(|v| v.is_finite()) && r[2] > 0.0 && r[3] > 0.0),
             }
         })
         .collect();
@@ -403,6 +420,7 @@ fn nfr_roll_from(json: &[u8], folder: &str, path: &str) -> std::result::Result<F
             seconds: dev.time_minutes.filter(|m| m.is_finite() && *m > 0.0).map(|m| (m * 60.0).round() as u32),
             temperature_c: dev.temperature_c.filter(|t| t.is_finite()),
             push_pull: dev.push_pull_stops.filter(|p| p.is_finite()).map(|p| p.round().clamp(-3.0, 3.0) as i8).unwrap_or(0),
+            zone_development: dev.zone_development.filter(|n| n.is_finite()).map(|n| n.round().clamp(-3.0, 3.0) as i8).unwrap_or(0),
         },
         keywords: root.roll.keywords.iter().map(|k| k.trim()).filter(|k| !k.is_empty()).map(str::to_string).collect(),
         frames,
@@ -502,6 +520,7 @@ fn roll_from(bytes: &[u8], path: &str) -> std::result::Result<FilmRoll, String> 
                     .filter(|m| (0.0..=1.0).contains(&m.x) && (0.0..=1.0).contains(&m.y) && m.zone.is_finite())
                     .collect(),
                 image: image.unwrap_or_default(),
+                image_frame: None,
             }
         })
         .collect();
@@ -529,6 +548,7 @@ fn roll_from(bytes: &[u8], path: &str) -> std::result::Result<FilmRoll, String> 
             seconds: dev.minutes.filter(|m| m.is_finite() && *m > 0.0).map(|m| (m * 60.0).round() as u32),
             temperature_c: dev.temperature_c.filter(|t| t.is_finite()),
             push_pull: dev.push_pull.filter(|p| p.is_finite()).map(|p| p.round().clamp(-3.0, 3.0) as i8).unwrap_or(0),
+            zone_development: 0,
         },
         keywords: root
             .roll
@@ -890,6 +910,7 @@ fn status(s: &Session, folder: &str, roll: &FilmRoll) -> Value {
             "seconds": roll.development.seconds,
             "temperatureC": roll.development.temperature_c,
             "pushPull": roll.development.push_pull,
+            "zoneDevelopment": zones::development_text(roll.development.zone_development),
         },
         "keywords": roll.keywords,
         "pairing": {
@@ -904,6 +925,7 @@ fn status(s: &Session, folder: &str, roll: &FilmRoll) -> Value {
         "paired": paired.len(),
         "frames": roll.frames.iter().map(|f| {
             let scan = roll.applied.iter().find(|a| a.frame == f.number).map(|a| a.id.0);
+            let set_ev = zones::exposure_ev(roll, f);
             json!({
                 "number": f.number,
                 "scan": scan,
@@ -914,8 +936,23 @@ fn status(s: &Session, folder: &str, roll: &FilmRoll) -> Value {
                 "iso": f.iso,
                 "compensationEv": f.compensation_ev,
                 "gps": f.gps.map(|(la, lo)| json!([la, lo])),
-                "metering": f.metering.iter().map(|m| json!({"x": m.x, "y": m.y, "zone": m.zone})).collect::<Vec<_>>(),
+                "metering": f.metering.iter().map(|m| json!({
+                    "x": m.x,
+                    "y": m.y,
+                    "zone": m.zone,
+                    "ev": m.ev.is_finite().then_some(m.ev),
+                    "onFrame": zones::on_frame(f, m),
+                    "exposedZone": set_ev.and_then(|ev| zones::zone_at(m, ev)),
+                })).collect::<Vec<_>>(),
+                "exposureEv": set_ev,
+                "zonePlan": zones::plan(f).map(|p| json!({
+                    "exposureEv": p.exposure_ev,
+                    "shutterSeconds": f.aperture.map(|n| zones::shutter_for(p.exposure_ev, n)),
+                    "highlightFalls": p.highlight.map(|(_, z)| z),
+                    "development": zones::development_text(p.development),
+                })),
                 "image": !f.image.is_empty(),
+                "imageFrame": f.image_frame,
             })
         }).collect::<Vec<_>>(),
     })
@@ -1075,7 +1112,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Film Roll",
             [],
             None,
-            "{folder? | id?} → {folder, source, sourceFound, name, number, camera, format, lens, focalMm, maxAperture, film, development, keywords, pairing, scans, paired, frames: [{number, scan, taken, exposure, aperture, shutterSeconds, iso, compensationEv, gps, metering, image}]}, or {folder, roll: null, scans} when no roll is kept with the folder",
+            "{folder? | id?} → {folder, source, sourceFound, name, number, camera, format, lens, focalMm, maxAperture, film, development, keywords, pairing, scans, paired, frames: [{number, scan, taken, exposure, aperture, shutterSeconds, iso, compensationEv, gps, metering: [{x, y, zone, ev, onFrame, exposedZone}], exposureEv, zonePlan: {exposureEv, shutterSeconds, highlightFalls, development} | null, image, imageFrame}]} (Zone System: a reading of ev falls in zone 5 + ev − exposureEv; the plan places the darkest-placed reading and says the development the brightest asks for), or {folder, roll: null, scans} when no roll is kept with the folder",
             always,
             get
         ),

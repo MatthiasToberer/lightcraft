@@ -632,6 +632,17 @@ pub struct UiState {
     /// Remove tool: Visualize Spots (high-pass black/white view) and its threshold 0..100.
     pub visualize_spots: bool,
     pub spots_threshold: f32,
+    /// Film Roll: the frame's phone photo over the top right corner of its scan, to compare them,
+    /// and its width in points (its corner handle sizes it).
+    pub roll_photo: bool,
+    pub roll_photo_width: f32,
+    /// Film Roll: the frame's spot readings marked on its scan, with the zone each was placed in
+    /// and the zone the scan shows there.
+    pub roll_readings: bool,
+    /// Film Roll: the zone map (every pixel in the colour of its Zone System zone). For this
+    /// session only, like the clipping warnings.
+    #[serde(skip)]
+    pub show_zones: bool,
     /// The library filter bar above the grid.
     pub filter_bar: bool,
     /// Folders kept in Local (Browse Folder…, Keep in Local / Add to Local; `local.addRoot`):
@@ -751,6 +762,11 @@ pub struct UiState {
 
 /// How many panel toggles [`UiState::toggle_return`] remembers (pressing I and K in turn would grow it without end).
 pub const TOGGLE_HISTORY: usize = 16;
+/// The Film Roll phone photo's width over the scan, in points: as it starts, and the range its
+/// handle sizes it in.
+pub const ROLL_PHOTO_WIDTH: f32 = 240.0;
+pub const ROLL_PHOTO_MIN: f32 = 120.0;
+pub const ROLL_PHOTO_MAX: f32 = 800.0;
 
 impl UiState {
     /// Notes the panel on show: a tool panel opened from another panel (or from none) remembers
@@ -1012,6 +1028,10 @@ impl Default for UiState {
             eye_pet: false,
             visualize_spots: false,
             spots_threshold: 50.0,
+            roll_photo: false,
+            roll_photo_width: ROLL_PHOTO_WIDTH,
+            roll_readings: false,
+            show_zones: false,
             auto_advance: false,
             fullscreen: false,
             lights_out: LightsOut::On,

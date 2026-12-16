@@ -66,6 +66,8 @@ pub struct Development {
     pub temperature_c: Option<f32>,
     /// Stops pushed (+) or pulled (−), −3 … 3.
     pub push_pull: i8,
+    /// Zone System development: 1 for N+1, −1 for N−1, 0 for N.
+    pub zone_development: i8,
 }
 
 /// One exposure on the roll.
@@ -84,6 +86,9 @@ pub struct RollFrame {
     pub metering: Vec<MeteringPoint>,
     /// The frame's phone photo inside the roll file (empty: none).
     pub image: String,
+    /// The part of the phone photo the film frame covers: x, y, width, height, 0 … 1 from the top
+    /// left (beyond 0 … 1 where the frame reaches past the photo). `None`: the whole photo.
+    pub image_frame: Option<[f32; 4]>,
 }
 
 /// A spot reading: where on the phone photo (0 … 1 from the top left) and the zone it was placed in.

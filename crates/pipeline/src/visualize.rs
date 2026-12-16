@@ -14,6 +14,9 @@
 //!   (white or black, with the clipped channels shown), greyscale (Sharpening Amount), the fine
 //!   detail band sharpening works on (Radius / Detail) and the sharpening mask (Masking). The
 //!   sharpening views read the render's own detail planes ([`sharpen_plane`]).
+//! - **Zone map** (Film Roll): every pixel painted in the colour of its Zone System zone
+//!   ([`zone_of`], [`ZONE_COLORS`]). On a picture the zones are equal steps of lightness: zone =
+//!   L* / 10, so black is Zone 0, middle grey (18 %, L* 50) Zone V and white Zone X.
 
 use std::borrow::Cow;
 
@@ -60,12 +63,44 @@ pub enum Overlay {
     /// Clipping warnings (J): the photo with every pixel that has a channel at 255 painted
     /// [`CLIP_HIGH`] and every other pixel with a channel at 0 painted [`CLIP_LOW`].
     ClipWarnings,
+    /// The Zone System zone of every pixel, painted in [`ZONE_COLORS`] (Film Roll).
+    Zones,
 }
 
 /// [`Overlay::ClipWarnings`] colour of clipped highlights.
 pub const CLIP_HIGH: [u8; 3] = [255, 0, 0];
 /// [`Overlay::ClipWarnings`] colour of clipped shadows.
 pub const CLIP_LOW: [u8; 3] = [0, 0, 255];
+
+/// [`Overlay::Zones`] colours of zones 0 … X: black and white at the ends, the zones of texture
+/// (II … VIII) in hues from blue through green (V, middle grey) to red.
+pub const ZONE_COLORS: [[u8; 3]; 11] = [
+    [0, 0, 0],
+    [48, 24, 96],
+    [40, 60, 200],
+    [30, 140, 230],
+    [40, 190, 160],
+    [128, 128, 128],
+    [120, 200, 60],
+    [235, 215, 50],
+    [245, 140, 40],
+    [225, 50, 50],
+    [255, 255, 255],
+];
+
+/// The zone (0 … 10, as a fraction) of a linear luminance (1 = white) on a picture: its CIE
+/// lightness L* / 10.
+pub fn zone_of_luminance(y: f32) -> f32 {
+    let y = y.clamp(0.0, 1.0);
+    let f = if y > 216.0 / 24389.0 { y.cbrt() } else { (24389.0 / 27.0 * y + 16.0) / 116.0 };
+    ((116.0 * f - 16.0) / 10.0).clamp(0.0, 10.0)
+}
+
+/// The zone (0 … 10, as a fraction) of an sRGB pixel.
+pub fn zone_of(rgb: [u8; 3]) -> f32 {
+    let [r, g, b] = rgb.map(|v| srgb_to_linear(v as f32 / 255.0));
+    zone_of_luminance(0.2126 * r + 0.7152 * g + 0.0722 * b)
+}
 
 /// [`Overlay::HdrRange`] colours (sRGB) for 0–1, 1–2, 2–3 and ≥ 3 stops above SDR white.
 pub const HDR_BANDS: [[u8; 3]; 4] = [[255, 214, 92], [255, 150, 40], [235, 64, 52], [214, 60, 210]];
@@ -157,6 +192,7 @@ impl Overlay {
             Overlay::SharpenDetail => (9, 0.0),
             Overlay::SharpenMask => (10, 0.0),
             Overlay::ClipWarnings => (11, 0.0),
+            Overlay::Zones => (12, 0.0),
         }
     }
 
@@ -181,6 +217,7 @@ impl Overlay {
             9 => Overlay::SharpenDetail,
             10 => Overlay::SharpenMask,
             11 => Overlay::ClipWarnings,
+            12 => Overlay::Zones,
             _ => Overlay::None,
         }
     }
@@ -200,6 +237,7 @@ impl Overlay {
             Overlay::SharpenDetail => 0x5003,
             Overlay::SharpenMask => 0x5004,
             Overlay::ClipWarnings => 0x5005,
+            Overlay::Zones => 0x5006,
         }
     }
 
@@ -216,10 +254,10 @@ impl Overlay {
         }
     }
 
-    /// The clipping previews, which test the sRGB values the histogram counts (a render for a
-    /// display profile draws them in sRGB, then converts).
+    /// The clipping previews and the zone map, which test the sRGB values the histogram counts (a
+    /// render for a display profile draws them in sRGB, then converts).
     pub fn is_clipping(self) -> bool {
-        matches!(self, Overlay::ClipShadows | Overlay::ClipHighlights | Overlay::ClipWarnings)
+        matches!(self, Overlay::ClipShadows | Overlay::ClipHighlights | Overlay::ClipWarnings | Overlay::Zones)
     }
 
     /// Whether the overlay draws from the render's detail planes ([`sharpen_plane`]).
@@ -232,7 +270,7 @@ impl Overlay {
     pub fn per_pixel(self) -> bool {
         matches!(
             self,
-            Overlay::None | Overlay::Mask { .. } | Overlay::ClipShadows | Overlay::ClipHighlights | Overlay::ClipWarnings | Overlay::Grayscale
+            Overlay::None | Overlay::Mask { .. } | Overlay::ClipShadows | Overlay::ClipHighlights | Overlay::ClipWarnings | Overlay::Grayscale | Overlay::Zones
         )
     }
 
@@ -331,6 +369,7 @@ pub fn apply_borrowed(img: &mut Rgba8, o: Overlay, plan: &Plan<'_>, plane: Optio
         Overlay::ClipShadows => clipping(img, false),
         Overlay::ClipHighlights => clipping(img, true),
         Overlay::ClipWarnings => clip_warnings(img),
+        Overlay::Zones => zones(img),
         Overlay::Grayscale => grayscale(img),
         Overlay::SharpenDetail | Overlay::SharpenMask => {
             if let Some(p) = plane.filter(|a| (a.width, a.height) == (img.width, img.height)) {
@@ -398,6 +437,20 @@ pub fn clip_warnings(img: &mut Rgba8) {
                 continue;
             };
             *px = [paint[0], paint[1], paint[2], 255];
+        }
+    });
+}
+
+/// [`Overlay::Zones`]: each pixel in the colour of its zone.
+pub fn zones(img: &mut Rgba8) {
+    // (by the 8-bit grey level: one zone per level, looked up)
+    let lut: Vec<f32> = (0..256).map(|v| srgb_to_linear(v as f32 / 255.0)).collect();
+    let w = img.width;
+    for_rows(&mut img.data, w, |_, row| {
+        for px in row.iter_mut() {
+            let y = 0.2126 * lut[px[0] as usize] + 0.7152 * lut[px[1] as usize] + 0.0722 * lut[px[2] as usize];
+            let c = ZONE_COLORS[zone_of_luminance(y).round() as usize];
+            *px = [c[0], c[1], c[2], 255];
         }
     });
 }
@@ -763,6 +816,20 @@ mod tests {
         }
         assert!(Overlay::ClipShadows.per_pixel() && !Overlay::SharpenDetail.per_pixel());
         assert!(Overlay::ClipWarnings.is_clipping() && Overlay::ClipWarnings.per_pixel());
+    }
+
+    #[test]
+    fn zones_follow_stops_from_middle_grey() {
+        // sRGB 119 is middle grey (L* 50); black is Zone 0 and white Zone X
+        assert!((super::zone_of([119, 119, 119]) - 5.0).abs() < 0.05);
+        assert!((super::zone_of_luminance(0.184) - 5.0).abs() < 0.01);
+        assert_eq!((super::zone_of([0, 0, 0]), super::zone_of([255, 255, 255])), (0.0, 10.0));
+        let mut img = Rgba8::new(2, 1);
+        img.data = vec![[119, 119, 119, 255], [0, 0, 0, 255]];
+        super::zones(&mut img);
+        assert_eq!(img.data, [[128, 128, 128, 255], [0, 0, 0, 255]]);
+        assert!(Overlay::Zones.is_clipping() && Overlay::Zones.per_pixel());
+        assert_eq!(Overlay::from_parts(Overlay::Zones.to_parts().0, 0.0), Overlay::Zones);
     }
 
     #[test]

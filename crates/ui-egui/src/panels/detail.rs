@@ -1381,6 +1381,10 @@ fn photo_overlays(app: &mut LightcraftApp, ui: &mut egui::Ui, p: &egui::Painter,
     if app.ui.face_boxes && !o.crop_transformed {
         face_boxes(app, ui, p, o.map, o.photo, o.d);
     }
+    // Film Roll: the frame's spot readings and phone photo over the scan
+    if !o.crop_tool {
+        super::film_roll::over_scan(app, ui, o.photo.id, img_rect, canvas);
+    }
     if app.ui.settings.focus_point && !o.crop_tool {
         draw_focus_point(&p.with_clip_rect(img_rect.intersect(canvas)), img_rect, o.photo, "canvas:focusPoint");
     }
@@ -1582,6 +1586,10 @@ pub(crate) fn view_overlay(app: &LightcraftApp, d: &DevelopSettings) -> lightcra
     }
     if edit && app.ui.hdr_visualize && d.hdr.enabled {
         return Overlay::HdrRange;
+    }
+    // Film Roll's zone map: every pixel in its zone's colour
+    if app.ui.show_zones {
+        return Overlay::Zones;
     }
     // Clipping warnings (J): clipped highlights red, clipped shadows blue, on the photo itself
     if app.ui.show_clipping {
