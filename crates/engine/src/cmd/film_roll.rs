@@ -110,6 +110,7 @@ struct FileExposure {
     gps_latitude: Option<f64>,
     gps_longitude: Option<f64>,
     metering_points: Vec<FileMetering>,
+    lens_name: String,
 }
 
 #[derive(Deserialize, Default)]
@@ -363,6 +364,8 @@ fn nfr_roll_from(json: &[u8], folder: &str, path: &str) -> std::result::Result<F
             // NFR readings are at ISO 100; the roll keeps them at the frame's ISO
             let shift = iso.or(roll_iso).map(|i| (f64::from(i) / 100.0).log2() as f32).unwrap_or(0.0);
             let location = f.location.unwrap_or_default();
+            // a lens changed during the roll: the frame's own, when it isn't the roll's
+            let own = f.lens_id.as_deref().and_then(|id| root.lenses.iter().find(|l| l.id == id)).filter(|l| lens.is_none_or(|r| r.id != l.id));
             RollFrame {
                 number: f.number,
                 taken: f.taken_at,
@@ -388,6 +391,8 @@ fn nfr_roll_from(json: &[u8], folder: &str, path: &str) -> std::result::Result<F
                     p if folder.is_empty() => p.to_string(),
                     p => format!("{folder}/{p}"),
                 },
+                lens: own.map(|l| l.name.trim().to_string()).unwrap_or_default(),
+                focal_mm: own.and_then(|l| l.focal_length_mm).filter(|f| f.is_finite() && *f > 0.0),
                 image_frame: f
                     .image_frame
                     .map(|r| [r.x, r.y, r.width, r.height])
@@ -520,6 +525,9 @@ fn roll_from(bytes: &[u8], path: &str) -> std::result::Result<FilmRoll, String> 
                     .filter(|m| (0.0..=1.0).contains(&m.x) && (0.0..=1.0).contains(&m.y) && m.zone.is_finite())
                     .collect(),
                 image: image.unwrap_or_default(),
+                // the lens a frame names when it isn't the roll's (focal length unknown)
+                lens: Some(e.lens_name.trim()).filter(|l| !l.is_empty() && *l != lens.name.trim()).map(str::to_string).unwrap_or_default(),
+                focal_mm: None,
                 image_frame: None,
             }
         })
@@ -722,8 +730,10 @@ fn notes_meta(roll: &FilmRoll, cur: &Meta, prev: Option<&Applied>, frame: Option
         },
         None => (None, None),
     };
-    let lens = (on && !roll.lens.is_empty()).then(|| roll.lens.clone());
     let f = frame.cloned().unwrap_or_default();
+    // the frame's own lens (changed during the roll), else the roll's
+    let (lens, focal) = if f.lens.is_empty() { (roll.lens.clone(), roll.focal_mm) } else { (f.lens.clone(), f.focal_mm) };
+    let lens = (on && !lens.is_empty()).then_some(lens);
     // the scanning camera's values are not the frame's: they are replaced (a frame that leaves one
     // out leaves it empty), and the scan's own values come back with the notes taken off
     macro_rules! put {
@@ -739,7 +749,7 @@ fn notes_meta(roll: &FilmRoll, cur: &Meta, prev: Option<&Applied>, frame: Option
     put!(serial_number, camera.as_ref().map(|_| String::new()), true);
     put!(lens_make, lens.as_ref().map(|l| l.split_whitespace().next().unwrap_or_default().to_string()), true);
     put!(lens, lens.clone(), true);
-    put!(focal_mm, on.then_some(roll.focal_mm), true);
+    put!(focal_mm, on.then_some(focal), true);
     put!(aperture, on.then_some(f.aperture), true);
     let shutter = f.shutter_seconds.and_then(lightcraft_meta::format_exposure_time).unwrap_or_default();
     put!(exposure_time, on.then_some(f.shutter_seconds), true);
@@ -931,6 +941,7 @@ fn status(s: &Session, folder: &str, roll: &FilmRoll) -> Value {
                 "scan": scan,
                 "taken": f.taken,
                 "exposure": exposure_text(roll, f),
+                "lens": if f.lens.is_empty() { &roll.lens } else { &f.lens },
                 "aperture": f.aperture,
                 "shutterSeconds": f.shutter_seconds,
                 "iso": f.iso,
@@ -1112,7 +1123,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Film Roll",
             [],
             None,
-            "{folder? | id?} → {folder, source, sourceFound, name, number, camera, format, lens, focalMm, maxAperture, film, development, keywords, pairing, scans, paired, frames: [{number, scan, taken, exposure, aperture, shutterSeconds, iso, compensationEv, gps, metering: [{x, y, zone, ev, onFrame, exposedZone}], exposureEv, zonePlan: {exposureEv, shutterSeconds, highlightFalls, development} | null, image, imageFrame}]} (Zone System: a reading of ev falls in zone 5 + ev − exposureEv; the plan places the darkest-placed reading and says the development the brightest asks for), or {folder, roll: null, scans} when no roll is kept with the folder",
+            "{folder? | id?} → {folder, source, sourceFound, name, number, camera, format, lens, focalMm, maxAperture, film, development, keywords, pairing, scans, paired, frames: [{number, scan, taken, exposure, lens (the frame's, also when changed during the roll), aperture, shutterSeconds, iso, compensationEv, gps, metering: [{x, y, zone, ev, onFrame, exposedZone}], exposureEv, zonePlan: {exposureEv, shutterSeconds, highlightFalls, development} | null, image, imageFrame}]} (Zone System: a reading of ev falls in zone 5 + ev − exposureEv; the plan places the darkest-placed reading and says the development the brightest asks for), or {folder, roll: null, scans} when no roll is kept with the folder",
             always,
             get
         ),
@@ -1273,6 +1284,18 @@ mod tests {
         assert!(f.gps.is_some());
         assert!(exposure_text(&r, f).contains("f/11"));
         assert_eq!(r.shutter_measurements.len(), 1);
+    }
+
+    #[test]
+    fn a_lens_changed_during_the_roll_goes_on_its_frames_scans() {
+        let json = NFR.replace(r#""number":2,"lensId":"b""#, r#""number":2,"lensId":"a""#);
+        let r = roll_from(json.as_bytes(), "/x/roll.nfr.json").unwrap();
+        let (one, two) = (r.frame(1).unwrap(), r.frame(2).unwrap());
+        assert!(one.lens.is_empty(), "a frame taken with the roll's lens keeps the roll's");
+        assert_eq!(two.lens, "Zoom");
+        let lens_of = |f| notes_meta(&r, &Meta::default(), None, Some(f)).1.lens;
+        assert_ne!(lens_of(one), lens_of(two));
+        assert_eq!(lens_of(two), "Zoom");
     }
 
     #[test]

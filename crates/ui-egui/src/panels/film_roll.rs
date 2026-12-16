@@ -220,6 +220,8 @@ fn frame_section(app: &mut LightcraftApp, ui: &mut egui::Ui, roll: &FilmRoll, id
         return;
     };
     row(ui, "Exposure", &exposure_text(roll, f));
+    // (only a lens changed during the roll: the roll's is under Roll)
+    row(ui, "Lens", &f.lens);
     row(ui, "Taken", &f.taken);
     if let Some((la, lo)) = f.gps {
         row(ui, "Position", &format!("{la:.5}, {lo:.5}"));

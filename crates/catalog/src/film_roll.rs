@@ -84,6 +84,10 @@ pub struct RollFrame {
     pub gps: Option<(f64, f64)>,
     /// Spot readings on the phone photo.
     pub metering: Vec<MeteringPoint>,
+    /// The lens the frame was taken with, when the roll file names one per frame (empty: the roll's,
+    /// [`FilmRoll::lens`]), and its focal length.
+    pub lens: String,
+    pub focal_mm: Option<f32>,
     /// The frame's phone photo inside the roll file (empty: none).
     pub image: String,
     /// The part of the phone photo the film frame covers: x, y, width, height, 0 … 1 from the top
