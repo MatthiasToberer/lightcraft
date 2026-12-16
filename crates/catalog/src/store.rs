@@ -127,7 +127,7 @@ pub(crate) fn rollback_torn(file: &mut Option<std::fs::File>, good: u64) -> io::
             return Err(io::Error::other("the failed log was shortened: a snapshot must replace it"));
         }
         f.set_len(good)?;
-        f.sync_data()?;
+        crate::safe_file::sync(f, true)?;
         *file = None;
     }
     Ok(())
@@ -206,7 +206,7 @@ impl FsStore {
         // Makes the rename durable on POSIX; opening a directory fails on Windows (where
         // `rename` is already journaled by NTFS), so errors are ignored.
         if let Ok(d) = std::fs::File::open(&self.dir) {
-            let _ = d.sync_all();
+            let _ = crate::safe_file::sync(&d, false);
         }
     }
 }
@@ -277,7 +277,7 @@ impl Store for FsStore {
         let mut f = create_staging(&tmp)?;
         let staged = (|| {
             f.write_all(data)?;
-            f.sync_all()?;
+            crate::safe_file::sync(&f, false)?;
             check_staging(&self.folder, &tmp, &f)?;
             std::fs::rename(&tmp, self.path(name))
         })();
@@ -314,7 +314,7 @@ impl Store for FsStore {
             w.flush()?;
             let n = w.n;
             drop(w);
-            file.sync_all()?;
+            crate::safe_file::sync(&file, false)?;
             Ok(n)
         })();
         let n = match written {
@@ -387,9 +387,9 @@ impl Store for FsStore {
         let written = crate::fault::check(&self.dir, crate::fault::Step::Write)
             .and_then(|()| f.write_all(data))
             .and_then(|()| crate::fault::check(&self.dir, crate::fault::Step::Sync))
-            .and_then(|()| f.sync_data());
+            .and_then(|()| crate::safe_file::sync(&f, true));
         #[cfg(target_arch = "wasm32")]
-        let written = f.write_all(data).and_then(|()| f.sync_data());
+        let written = f.write_all(data).and_then(|()| crate::safe_file::sync(&f, true));
         if name == crate::journal::LOG
             && let Some(log) = self.sync_log.as_mut()
         {
@@ -429,7 +429,7 @@ impl Store for FsStore {
             check_log_len(f.metadata()?.len(), good)?;
         }
         f.set_len(len)?;
-        f.sync_all()?;
+        crate::safe_file::sync(&f, false)?;
         self.reset_sync_log(name, len);
         Ok(())
     }

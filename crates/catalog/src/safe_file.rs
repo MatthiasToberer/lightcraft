@@ -73,7 +73,19 @@ pub fn syncs_on_this_thread() -> u64 {
 
 fn sync_file(f: &File) -> io::Result<()> {
     SYNCS.with(|c| c.set(c.get() + 1));
-    f.sync_all()
+    sync(f, false)
+}
+
+/// Syncs `f` to disk (only its data, or also its metadata). On macOS the standard library asks for
+/// `F_FULLFSYNC`, which an SMB share refuses (`ENOTSUP`, os error 45): there the file gets a plain
+/// `fsync`, all the share offers, instead of failing every write of a library kept on a NAS.
+pub fn sync(f: &File, data_only: bool) -> io::Result<()> {
+    let synced = if data_only { f.sync_data() } else { f.sync_all() };
+    #[cfg(target_vendor = "apple")]
+    if synced.as_ref().is_err_and(|e| e.raw_os_error() == Some(libc::ENOTSUP)) {
+        return rustix::fs::fsync(f).map_err(io::Error::from);
+    }
+    synced
 }
 
 /// Fault injection for tests (in any crate): while the returned guard lives, every write made by

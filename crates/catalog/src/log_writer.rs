@@ -224,7 +224,7 @@ impl Writer {
         }
         self.hook(crate::fault::Step::Write)?;
         let (mut f, good) = self.open()?;
-        let written = f.write_all(&self.held).and_then(|()| self.hook(crate::fault::Step::Sync)).and_then(|()| f.sync_data());
+        let written = f.write_all(&self.held).and_then(|()| self.hook(crate::fault::Step::Sync)).and_then(|()| crate::safe_file::sync(&f, true));
         self.torn = written.is_err().then_some(f);
         written?;
         self.good = Some(good.saturating_add(self.held.len() as u64));
@@ -260,7 +260,7 @@ impl Writer {
             return Err(io::Error::other("the log changed before truncate: a snapshot must replace it"));
         }
         f.set_len(len)?;
-        f.sync_all()?;
+        crate::safe_file::sync(&f, false)?;
         self.good = Some(len);
         self.held.clear();
         Ok(())
@@ -273,7 +273,7 @@ impl Writer {
         let written = (|| {
             file.write_all(data)?;
             self.hook(crate::fault::Step::Sync)?;
-            file.sync_all()?;
+            crate::safe_file::sync(&file, false)?;
             crate::store::check_staging(&self.folder, &self.tmp, &file)?;
             std::fs::rename(&self.tmp, &self.path)
         })();
