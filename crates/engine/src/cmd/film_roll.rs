@@ -169,12 +169,19 @@ struct FormatOnly {
 #[serde(default, rename_all = "camelCase")]
 struct NfrRoot {
     spec_version: String,
+    generator: NfrGenerator,
     roll: NfrRoll,
     camera: Option<NfrCamera>,
     lenses: Vec<NfrLens>,
     film: Option<NfrFilm>,
     development: Option<NfrDevelopment>,
     frames: Vec<NfrFrame>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct NfrGenerator {
+    name: String,
 }
 
 #[derive(Deserialize, Default)]
@@ -330,6 +337,8 @@ fn nfr_roll_from(json: &[u8], folder: &str, path: &str) -> std::result::Result<F
     if major != NFR_MAJOR {
         return Err(format!("NFR version `{}` is not supported (this version reads NFR 1.x)", root.spec_version));
     }
+    // NFR 1.1 counts compensation as on a camera's dial (+ = more light); Negativicer wrote 1.0 the other way round
+    let comp_sign = if root.spec_version.trim() == "1.0" && root.generator.name == "Negativicer" { -1.0 } else { 1.0 };
     let camera = root.camera.unwrap_or_default();
     let film = root.film.unwrap_or_default();
     let dev = root.development.unwrap_or_default();
@@ -372,7 +381,7 @@ fn nfr_roll_from(json: &[u8], folder: &str, path: &str) -> std::result::Result<F
                 aperture: f.aperture.filter(|a| a.is_finite() && *a > 0.0),
                 shutter_seconds: f.shutter_seconds.filter(|t| t.is_finite() && *t > 0.0),
                 iso,
-                compensation_ev: f.exposure_compensation_ev.filter(|c| c.is_finite()).map(|c| c as f32),
+                compensation_ev: f.exposure_compensation_ev.filter(|c| c.is_finite()).map(|c| (comp_sign * c) as f32),
                 gps: match (location.latitude, location.longitude) {
                     (Some(la), Some(lo)) if la.abs() <= 90.0 && lo.abs() <= 180.0 => Some((la, lo)),
                     _ => None,
@@ -512,7 +521,8 @@ fn roll_from(bytes: &[u8], path: &str) -> std::result::Result<FilmRoll, String> 
                 aperture: e.aperture_label.trim().trim_start_matches("f/").parse::<f32>().ok().filter(|a| a.is_finite() && *a > 0.0),
                 shutter_seconds: e.shutter_seconds.filter(|t| t.is_finite() && *t > 0.0),
                 iso: e.iso.filter(|i| *i > 0),
-                compensation_ev: e.compensation_ev.filter(|c| c.is_finite()).map(|c| c as f32),
+                // Negativicer's own compensation is an EV offset: positive means less light
+                compensation_ev: e.compensation_ev.filter(|c| c.is_finite()).map(|c| -c as f32),
                 gps: match (e.gps_latitude, e.gps_longitude) {
                     (Some(la), Some(lo)) if la.abs() <= 90.0 && lo.abs() <= 180.0 => Some((la, lo)),
                     _ => None,
@@ -1198,7 +1208,7 @@ mod tests {
         assert_eq!(r.frames[0].metering.len(), 1, "only spot readings");
         assert_eq!(r.frames[0].image, "Rolle-2/frames/1.jpg");
         assert_eq!(r.frames[1].aperture, None, "`-` is no aperture");
-        assert_eq!(exposure_text(&r, &r.frames[0]), "1/250s f/16 ISO 400 +0.5 EV");
+        assert_eq!(exposure_text(&r, &r.frames[0]), "1/250s f/16 ISO 400 -0.5 EV"); // Negativicer: + was less light
         let mut m = r.clone();
         m.pairing.measured_shutter = true;
         assert!(exposure_text(&m, &m.frames[0]).contains("measured 1/125s"));
@@ -1296,6 +1306,13 @@ mod tests {
         let lens_of = |f| notes_meta(&r, &Meta::default(), None, Some(f)).1.lens;
         assert_ne!(lens_of(one), lens_of(two));
         assert_eq!(lens_of(two), "Zoom");
+    }
+
+    #[test]
+    fn negativicer_nfr_1_0_compensation_reads_as_on_a_camera_dial() {
+        let comp = |json: &str| roll_from(json.as_bytes(), "/x/roll.nfr.json").unwrap().frame(1).unwrap().compensation_ev.unwrap();
+        let old = NFR.replace(r#""specVersion":"1.3""#, r#""specVersion":"1.0""#).replace(r#""name":"Test""#, r#""name":"Negativicer""#);
+        assert!(comp(NFR) < 0.0 && comp(&old) > 0.0, "Negativicer wrote 1.0 files with the opposite sign");
     }
 
     #[test]
