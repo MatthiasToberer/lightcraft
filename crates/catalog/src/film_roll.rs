@@ -81,6 +81,8 @@ pub struct RollFrame {
     pub shutter_seconds: Option<f64>,
     pub iso: Option<u32>,
     pub compensation_ev: Option<f32>,
+    /// The light the filters on the lens took, in stops (`None`: no filter noted).
+    pub filter_ev: Option<f32>,
     pub gps: Option<(f64, f64)>,
     /// Spot readings on the phone photo.
     pub metering: Vec<MeteringPoint>,

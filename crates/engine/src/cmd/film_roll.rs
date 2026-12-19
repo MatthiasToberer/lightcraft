@@ -173,6 +173,7 @@ struct NfrRoot {
     roll: NfrRoll,
     camera: Option<NfrCamera>,
     lenses: Vec<NfrLens>,
+    filters: Vec<NfrFilter>,
     film: Option<NfrFilm>,
     development: Option<NfrDevelopment>,
     frames: Vec<NfrFrame>,
@@ -220,6 +221,14 @@ struct NfrLens {
 
 #[derive(Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
+struct NfrFilter {
+    id: String,
+    #[serde(rename = "factorEV")]
+    factor_ev: Option<f64>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
 struct NfrFilm {
     brand: String,
     name: String,
@@ -252,6 +261,7 @@ struct NfrFrame {
     iso: Option<f64>,
     #[serde(rename = "exposureCompensationEV")]
     exposure_compensation_ev: Option<f64>,
+    filter_ids: Vec<String>,
     metering: Option<NfrMetering>,
     location: Option<NfrLocation>,
     image: String,
@@ -382,6 +392,15 @@ fn nfr_roll_from(json: &[u8], folder: &str, path: &str) -> std::result::Result<F
                 shutter_seconds: f.shutter_seconds.filter(|t| t.is_finite() && *t > 0.0),
                 iso,
                 compensation_ev: f.exposure_compensation_ev.filter(|c| c.is_finite()).map(|c| (comp_sign * c) as f32),
+                // the filters on the lens: their factors add up
+                filter_ev: {
+                    let factors: Vec<f64> = f
+                        .filter_ids
+                        .iter()
+                        .filter_map(|id| root.filters.iter().find(|x| x.id == *id)?.factor_ev.filter(|e| e.is_finite()))
+                        .collect();
+                    (!factors.is_empty()).then(|| factors.iter().sum::<f64>() as f32)
+                },
                 gps: match (location.latitude, location.longitude) {
                     (Some(la), Some(lo)) if la.abs() <= 90.0 && lo.abs() <= 180.0 => Some((la, lo)),
                     _ => None,
@@ -523,6 +542,8 @@ fn roll_from(bytes: &[u8], path: &str) -> std::result::Result<FilmRoll, String> 
                 iso: e.iso.filter(|i| *i > 0),
                 // Negativicer's own compensation is an EV offset: positive means less light
                 compensation_ev: e.compensation_ev.filter(|c| c.is_finite()).map(|c| -c as f32),
+                // the old roll file names no filters per frame
+                filter_ev: None,
                 gps: match (e.gps_latitude, e.gps_longitude) {
                     (Some(la), Some(lo)) if la.abs() <= 90.0 && lo.abs() <= 180.0 => Some((la, lo)),
                     _ => None,
@@ -968,7 +989,7 @@ fn status(s: &Session, folder: &str, roll: &FilmRoll) -> Value {
                 "exposureEv": set_ev,
                 "zonePlan": zones::plan(f).map(|p| json!({
                     "exposureEv": p.exposure_ev,
-                    "shutterSeconds": f.aperture.map(|n| zones::shutter_for(p.exposure_ev, n)),
+                    "shutterSeconds": f.aperture.map(|n| zones::shutter_for(p.exposure_ev - f.filter_ev.unwrap_or(0.0), n)),
                     "highlightFalls": p.highlight.map(|(_, z)| z),
                     "development": zones::development_text(p.development),
                 })),
@@ -1313,6 +1334,16 @@ mod tests {
         let comp = |json: &str| roll_from(json.as_bytes(), "/x/roll.nfr.json").unwrap().frame(1).unwrap().compensation_ev.unwrap();
         let old = NFR.replace(r#""specVersion":"1.3""#, r#""specVersion":"1.0""#).replace(r#""name":"Test""#, r#""name":"Negativicer""#);
         assert!(comp(NFR) < 0.0 && comp(&old) > 0.0, "Negativicer wrote 1.0 files with the opposite sign");
+    }
+
+    #[test]
+    fn a_frames_filters_add_up() {
+        let json = NFR
+            .replace(r#""film":"#, r#""filters":[{"id":"nd","name":"ND8","factorEV":3},{"id":"y","name":"Yellow","factorEV":1}],"film":"#)
+            .replace(r#""number":2,"lensId":"b""#, r#""number":2,"lensId":"b","filterIds":["nd","y","unknown"]"#);
+        let r = roll_from(json.as_bytes(), "/x/roll.nfr.json").unwrap();
+        assert_eq!(r.frame(2).unwrap().filter_ev, Some(4.0), "an unknown filter id is left out");
+        assert_eq!(r.frame(1).unwrap().filter_ev, None);
     }
 
     #[test]

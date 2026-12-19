@@ -22,13 +22,14 @@ pub fn on_frame(f: &RollFrame, m: &MeteringPoint) -> Option<[f32; 2]> {
     p.iter().all(|v| (0.0..=1.0).contains(v)).then_some(p)
 }
 
-/// The exposure set on the camera for the frame, as EV at its ISO (`log2(N² / t)`), with the
-/// measured shutter speed when the roll's pairing asks for it.
+/// The exposure set on the camera for the frame, as EV at its ISO (`log2(N² / t)` plus the stops
+/// its filters took, as NFR 4.4 counts it), with the measured shutter speed when the roll's pairing
+/// asks for it. A time for an exposure EV goes back through [`shutter_for`] without the filters.
 pub fn exposure_ev(roll: &FilmRoll, f: &RollFrame) -> Option<f32> {
     let n = f.aperture?;
     let t = f.shutter_seconds?;
     let t = if roll.pairing.measured_shutter { super::measured(roll, t).unwrap_or(t) } else { t };
-    Some(((f64::from(n) * f64::from(n)) / t).log2() as f32)
+    Some(((f64::from(n) * f64::from(n)) / t).log2() as f32 + f.filter_ev.unwrap_or(0.0))
 }
 
 /// The zone reading `m` fell in with exposure `ev` (any number: below 0 or above X is off the scale).
@@ -128,6 +129,13 @@ mod tests {
         assert!((exposure_ev(&roll, &f).unwrap() - 13.97).abs() < 0.01);
         assert!((shutter_for(13.97, 8.0) - 0.004).abs() < 1e-4);
         assert_eq!(shutter_text(1.0 / 125.0), "1/125s");
+    }
+
+    #[test]
+    fn a_filter_on_the_lens_counts_as_less_light() {
+        // an ND8 at f/8 and 1/30 lets in what 1/250 does without it
+        let f = RollFrame { aperture: Some(8.0), shutter_seconds: Some(1.0 / 31.25), filter_ev: Some(3.0), ..Default::default() };
+        assert!((exposure_ev(&FilmRoll::default(), &f).unwrap() - 13.97).abs() < 0.01);
     }
 
     #[test]

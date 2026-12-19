@@ -404,7 +404,7 @@ fn zones_section(app: &mut LightcraftApp, ui: &mut egui::Ui, roll: &FilmRoll, f:
     }
     // what the readings ask for, beside what was done
     let Some(plan) = zones::plan(f) else { return };
-    let at = f.aperture.map(|n| format!(" ({} at f/{n})", zones::shutter_text(zones::shutter_for(plan.exposure_ev, n)))).unwrap_or_default();
+    let at = f.aperture.map(|n| format!(" ({} at f/{n})", zones::shutter_text(zones::shutter_for(plan.exposure_ev - f.filter_ev.unwrap_or(0.0), n)))).unwrap_or_default();
     row(ui, "Exposure for the shadows", &format!("EV {:.1}{at}", plan.exposure_ev));
     if let Some(ev) = set {
         let off = ev - plan.exposure_ev;
